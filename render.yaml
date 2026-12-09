@@ -1,0 +1,133 @@
+# Render Blueprint: one-click deploy of the whole stack.
+# Render dashboard -> New -> Blueprint -> pick this GitHub repo.
+#
+# Default = 100% FREE plan:
+#   * wedding-db        Render Postgres (free: 1 GB, expires 30 days after creation)
+#   * wedding-redis     Render Key Value (free; only used when QUEUE_MODE=celery)
+#   * wedding-api       FastAPI + face engine + in-process photo worker (free web service)
+#   * wedding-frontend  React static site
+# To scale up, see the commented `wedding-worker` block at the bottom.
+#
+# All stateful services share one region so they talk over Render's private network.
+# `singapore` is closest to India; change all three `region:` lines together if needed.
+
+databases:
+  - name: wedding-db
+    plan: free
+    region: singapore
+    databaseName: wedding
+    user: wedding
+    postgresMajorVersion: "16"
+    ipAllowList: [] # private network only
+
+services:
+  # ---------------------------------------------------------------- Key Value
+  - type: keyvalue
+    name: wedding-redis
+    plan: free
+    region: singapore
+    maxmemoryPolicy: noeviction # never drop queued jobs
+    ipAllowList: [] # private network only
+
+  # -------------------------------------------------------------- FastAPI API
+  - type: web
+    name: wedding-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass # deploy only after GitHub Actions CI is green
+    buildFilter:
+      paths:
+        - backend/**
+    envVars:
+      - key: DATABASE_URL # Render gives postgres://..., the app rewrites it for psycopg
+        fromDatabase:
+          name: wedding-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: wedding-redis
+          property: connectionString
+      - key: QUEUE_MODE
+        value: inprocess
+      - key: ADMIN_SECRET_KEY # photographer login: copy it from the dashboard after deploy
+        generateValue: true
+      - key: SIGNING_SECRET
+        generateValue: true
+      - key: MATCH_THRESHOLD
+        value: "0.42"
+      # --- set these in the dashboard (you are prompted during the Blueprint setup) ---
+      - key: CORS_ORIGINS # e.g. https://wedding-frontend.onrender.com
+        sync: false
+      - key: PUBLIC_FRONTEND_URL # same URL; used for guest links + QR codes
+        sync: false
+      - key: GDRIVE_AUTH_MODE
+        value: oauth
+      - key: GDRIVE_CLIENT_ID
+        sync: false
+      - key: GDRIVE_CLIENT_SECRET
+        sync: false
+      - key: GDRIVE_REFRESH_TOKEN
+        sync: false
+
+  # ---------------------------------------------------------- React frontend
+  - type: web
+    name: wedding-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    autoDeployTrigger: checksPass
+    buildFilter:
+      paths:
+        - frontend/**
+    routes:
+      - type: rewrite # SPA: let React Router handle /event/:slug, /admin, ...
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+    envVars:
+      - key: VITE_API_BASE_URL # e.g. https://wedding-api.onrender.com (no trailing slash)
+        sync: false
+
+  # ------------------------------------------------ OPTIONAL paid scale-out
+  # Background workers have no free plan. To process photos faster/in parallel:
+  #   1. uncomment this block,  2. set QUEUE_MODE=celery on wedding-api,
+  #   3. consider plan: standard (2 GB) for wedding-api too.
+  #
+  # - type: worker
+  #   name: wedding-worker
+  #   runtime: docker
+  #   plan: starter
+  #   region: singapore
+  #   dockerfilePath: ./backend/Dockerfile
+  #   dockerContext: ./backend
+  #   dockerCommand: ./start-worker.sh
+  #   autoDeployTrigger: checksPass
+  #   buildFilter:
+  #     paths:
+  #       - backend/**
+  #   envVars:
+  #     - key: DATABASE_URL
+  #       fromDatabase: { name: wedding-db, property: connectionString }
+  #     - key: REDIS_URL
+  #       fromService: { type: keyvalue, name: wedding-redis, property: connectionString }
+  #     - key: QUEUE_MODE
+  #       value: celery
+  #     - key: SIGNING_SECRET
+  #       fromService: { type: web, name: wedding-api, envVarKey: SIGNING_SECRET }
+  #     - key: GDRIVE_AUTH_MODE
+  #       value: oauth
+  #     - key: GDRIVE_CLIENT_ID
+  #       sync: false
+  #     - key: GDRIVE_CLIENT_SECRET
+  #       sync: false
+  #     - key: GDRIVE_REFRESH_TOKEN
+  #       sync: false

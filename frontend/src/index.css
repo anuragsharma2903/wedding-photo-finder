@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ivory: #faf6f0;
+  --color-sand: #efe6d8;
+  --color-plum-50: #f8eef2;
+  --color-plum-100: #efd9e2;
+  --color-plum-500: #9b4f6e;
+  --color-plum-600: #7a3b55;
+  --color-plum-700: #5f2d42;
+  --color-gold: #c08a3e;
+  --color-ink: #2b2228;
+  --font-serif: "Cormorant Garamond", ui-serif, Georgia, serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+html,
+body {
+  background: var(--color-ivory);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn-primary {
+  @apply btn bg-plum-600 text-white shadow-sm hover:bg-plum-700;
+}
+@utility btn-ghost {
+  @apply btn border border-plum-100 bg-white text-plum-700 hover:bg-plum-50;
+}
+@utility btn-danger {
+  @apply btn border border-red-200 bg-white text-red-700 hover:bg-red-50;
+}
+@utility card {
+  @apply rounded-2xl border border-sand bg-white p-6 shadow-sm;
+}
+@utility input {
+  @apply w-full rounded-xl border border-sand bg-white px-4 py-2.5 text-sm outline-none focus:border-plum-500 focus:ring-2 focus:ring-plum-100;
+}
+@utility label {
+  @apply mb-1 block text-xs font-medium uppercase tracking-wide text-ink/60;
+}
