@@ -16,7 +16,9 @@ import sys
 
 from google_auth_oauthlib.flow import InstalledAppFlow
 
-SCOPES = ["https://www.googleapis.com/auth/drive.file"]
+# Full Drive access: needed so photos you upload by hand into the event folder
+# can be imported. Use a Google account dedicated to the wedding photos.
+SCOPES = ["https://www.googleapis.com/auth/drive"]
 
 
 def main() -> None:

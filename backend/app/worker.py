@@ -117,12 +117,24 @@ _thread: threading.Thread | None = None
 
 
 def _loop() -> None:
+    import time
+
+    from .drive_sync import sync_all_events
+
     log.info("in-process photo worker started")
     try:
         requeue_stuck()
     except Exception:
         log.exception("startup requeue failed")
+    last_sync = 0.0
     while True:
+        every = settings.drive_sync_minutes * 60
+        if every > 0 and time.monotonic() - last_sync > every:
+            last_sync = time.monotonic()
+            try:
+                sync_all_events()  # pick up photos uploaded directly in Google Drive
+            except Exception:
+                log.exception("periodic drive sync failed")
         try:
             while process_one():
                 pass  # drain the queue

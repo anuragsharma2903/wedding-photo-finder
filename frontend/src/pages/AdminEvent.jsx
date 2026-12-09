@@ -61,6 +61,63 @@ function ShareCard({ ev }) {
   )
 }
 
+function DriveUploadCard({ ev, onSynced }) {
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState(null)
+  const [err, setErr] = useState('')
+  const sync = async () => {
+    setBusy(true)
+    setErr('')
+    try {
+      const r = await request(`/api/admin/events/${ev.id}/sync-drive`, { method: 'POST', admin: true })
+      setResult(r)
+      onSynced()
+    } catch (ex) {
+      setErr(ex.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="card space-y-3 text-sm">
+      <h3 className="font-serif text-xl">Upload in Google Drive</h3>
+      <p className="text-ink/60">
+        You can also put photos straight into this event's Drive folder (sub-folders are fine). The app checks the folder
+        every 5 minutes, or click <b>Sync now</b>.
+      </p>
+      {ev.drive_folder_url ? (
+        <a className="btn-ghost w-full" href={ev.drive_folder_url} target="_blank" rel="noreferrer">
+          Open folder in Google Drive ↗
+        </a>
+      ) : (
+        <p className="text-xs text-amber-700">The Drive folder will be created when you click Sync now.</p>
+      )}
+      <button className="btn-primary w-full" onClick={sync} disabled={busy}>
+        {busy ? 'Checking Drive…' : 'Sync now'}
+      </button>
+      {result && (
+        <div className="rounded-xl bg-ivory p-3 text-xs">
+          <p>
+            <b>{result.added}</b> new photo(s) found{result.removed > 0 && <>, <b>{result.removed}</b> removed (deleted in Drive)</>}.
+          </p>
+          {result.skipped_count > 0 && (
+            <p className="mt-1 text-amber-700">
+              Skipped {result.skipped_count} file(s) that are not JPEG/PNG/WebP (e.g. videos, HEIC): {result.skipped.slice(0, 5).join(', ')}
+              {result.skipped_count > 5 && '…'}
+            </p>
+          )}
+          {result.too_big?.length > 0 && <p className="mt-1 text-amber-700">Too large: {result.too_big.slice(0, 5).join(', ')}</p>}
+        </div>
+      )}
+      {err && <p className="text-xs text-red-700">{err}</p>}
+      <p className="text-xs text-ink/50">
+        Use only the <b>originals</b> folder this button opens. Don't touch the previews/thumbs folders. Deleting a photo in
+        Drive removes it from the app at the next sync.
+      </p>
+    </div>
+  )
+}
+
 function SearchSwitchCard({ ev, onSaved }) {
   const [closeOn, setCloseOn] = useState(ev.search_closes_on || '')
   const [msg, setMsg] = useState('')
@@ -321,6 +378,7 @@ export default function AdminEvent() {
 
         <aside className="space-y-6">
           <SearchSwitchCard ev={ev} onSaved={load} />
+          <DriveUploadCard ev={ev} onSynced={load} />
           <ShareCard ev={ev} />
           <SettingsCard ev={ev} onSaved={load} />
         </aside>

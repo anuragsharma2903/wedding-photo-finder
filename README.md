@@ -73,10 +73,14 @@ Use **your own Google account** (free Gmail works; photos count against its stor
 2. **APIs & Services → Library** → search **Google Drive API** → **Enable**.
 3. **APIs & Services → OAuth consent screen** (also called "Google Auth Platform"):
    * User type **External**, app name "Wedding Photo Finder", your email as support/developer contact.
-   * **Data access / Scopes** → add `.../auth/drive.file` (lets the app see only files it creates).
+   * **Data access / Scopes** → add `.../auth/drive` (full Drive access, so photos you upload
+     by hand into the event folder can be imported). **Use a Google account dedicated to the wedding**,
+     because this permission can see everything in that account's Drive.
    * **Audience** → click **Publish app** so the status is **In production**.
      *Important:* while an app is in "Testing", Google expires its refresh tokens after
-     7 days, and uploads would suddenly stop. `drive.file` is a non-sensitive scope, so publishing for your own use normally needs no Google review.
+     7 days, and uploads would suddenly stop. Publishing needs a home page and privacy policy link
+     (use your site and `<site>/privacy`). Because `drive` is a restricted scope, Google shows an
+     "unverified app" warning when you sign in; that is fine for your own single account.
 4. **Credentials → Create credentials → OAuth client ID** → type **Desktop app** →
    **Download JSON** (save as `client_secret.json`, never commit it).
 5. On your laptop:
@@ -186,7 +190,19 @@ Fine for a personal/friends' wedding; for a paid photography business, check Ins
 
 ---
 
-## 8. Guest search ON/OFF and close date
+## 8. Uploading photos directly in Google Drive
+
+Each event has an **originals** folder in Drive (`Wedding Photo Finder/<event>/originals`).
+The event page's **Upload in Google Drive** box has a button that opens it.
+
+* Put photos (JPEG, PNG, WebP) into that folder from the Drive website or app. Sub-folders are fine.
+* The app checks the folder every 5 minutes (`DRIVE_SYNC_MINUTES`) while the server is awake, or
+  click **Sync now**. New photos are queued for face processing.
+* Deleting a photo in Drive removes it from the app at the next sync.
+* Videos, HEIC and other files are skipped and listed after a sync.
+* Don't edit the `previews` and `thumbs` folders: the app manages them.
+
+## 9. Guest search ON/OFF and close date
 
 On each event page (photographer login) the **Guest search** card has:
 
@@ -198,7 +214,7 @@ On each event page (photographer login) the **Guest search** card has:
 
 Photo links that guests already received keep working until they expire (24 hours), then stop.
 
-## 9. Local development
+## 10. Local development
 
 ```bash
 cp .env.example backend/.env        # fill in GDRIVE_* values

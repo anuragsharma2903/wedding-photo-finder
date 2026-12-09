@@ -66,6 +66,10 @@ class Settings(BaseSettings):
     # Time zone used for the automatic "search closes on" date.
     app_timezone: str = "Asia/Kolkata"
 
+    # How often (minutes) the in-process worker checks event Drive folders for
+    # photos uploaded directly in Google Drive. 0 = only when "Sync now" is clicked.
+    drive_sync_minutes: int = 5
+
     # --- uploads -------------------------------------------------------------------
     max_upload_mb: int = 40
     max_selfie_mb: int = 12

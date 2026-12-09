@@ -47,10 +47,10 @@ export default function Privacy() {
         <div>
           <h2 className="font-serif text-2xl text-ink">Google Drive access</h2>
           <p className="mt-2">
-            The service uses the Google Drive permission <code>drive.file</code>. This lets it see and manage only the
-            files it created itself (the event photos). It cannot see any other files in the Drive. Google user data
-            is used only to store and show the event photos, and is not shared with anyone else, sold, or used for
-            advertising.
+            The service connects to one Google account that is used only for this wedding's photos. It reads, stores and
+            shows the event photos in that account's "Wedding Photo Finder" folder, and does not use any other files.
+            Google user data is used only to store and show the event photos, and is not shared with anyone else, sold,
+            or used for advertising.
           </p>
         </div>
 

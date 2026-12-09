@@ -14,12 +14,13 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..database import get_db
+from ..drive_sync import ensure_event_folders, sync_event
 from ..imaging import ALLOWED_TYPES
 from ..models import Event, Face, Photo, PhotoStatus
 from ..schemas import EventCreate, EventOut, EventStats, EventUpdate, PhotoOut
 from ..search_window import is_search_open
 from ..security import hash_pin, require_admin
-from ..storage import StorageError, get_storage
+from ..storage import DriveStorage, StorageError, get_storage
 from ..worker import enqueue_photo, requeue_stuck
 from .common import guest_url, media_urls, random_suffix, slugify
 
@@ -54,6 +55,7 @@ def _event_out(db: Session, e: Event, with_stats: bool = False) -> EventOut:
         search_enabled=e.search_enabled,
         search_closes_on=e.search_closes_on,
         search_open=is_search_open(e),
+        drive_folder_url=DriveStorage.folder_url(e.drive_originals_id),
         guest_url=guest_url(e.slug),
         created_at=e.created_at,
         stats=_stats(db, e.id) if with_stats else None,
@@ -107,6 +109,12 @@ def create_event(body: EventCreate, db: Session = Depends(get_db)):
     db.add(e)
     db.commit()
     db.refresh(e)
+    try:
+        # Create the Drive folders now so photos can be uploaded in Drive right away.
+        ensure_event_folders(db, e)
+    except Exception:
+        db.rollback()
+        log.exception("could not create Drive folders for event %s yet", e.id)
     return _event_out(db, e, with_stats=True)
 
 
@@ -162,17 +170,6 @@ def event_qr(event_id: int, db: Session = Depends(get_db)):
 
 
 # ----------------------------------------------------------------- photos ---
-def _ensure_folders(db: Session, e: Event) -> None:
-    if e.drive_originals_id:
-        return
-    ids = get_storage().create_event_folders(e.slug)
-    e.drive_folder_id = ids["folder"]
-    e.drive_originals_id = ids["originals"]
-    e.drive_previews_id = ids["previews"]
-    e.drive_thumbs_id = ids["thumbs"]
-    db.commit()
-
-
 @router.post("/events/{event_id}/photos")
 def upload_photos(
     event_id: int,
@@ -186,7 +183,7 @@ def upload_photos(
     """
     e = _get_event(db, event_id)
     try:
-        _ensure_folders(db, e)
+        ensure_event_folders(db, e)
     except StorageError as exc:
         raise HTTPException(500, str(exc)) from exc
 
@@ -262,6 +259,19 @@ def list_photos(
         )
         for p in photos
     ]
+
+
+@router.post("/events/{event_id}/sync-drive")
+def sync_drive(event_id: int, db: Session = Depends(get_db)):
+    """Import photos that were uploaded directly into the event's Drive folder."""
+    e = _get_event(db, event_id)
+    try:
+        return sync_event(db, e)
+    except StorageError as exc:
+        raise HTTPException(500, str(exc)) from exc
+    except Exception as exc:
+        log.exception("drive sync failed")
+        raise HTTPException(502, f"Google Drive error: {exc}") from exc
 
 
 @router.post("/events/{event_id}/reprocess")

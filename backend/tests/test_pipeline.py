@@ -31,6 +31,7 @@ pytestmark = pytest.mark.skipif(
 class FakeDrive:
     def __init__(self):
         self.files = {}
+        self.meta = {}  # fid -> (name, mime, parent)
 
     def create_event_folders(self, slug):
         return {k: f"{slug}-{k}" for k in ("folder", "originals", "previews", "thumbs")}
@@ -38,7 +39,19 @@ class FakeDrive:
     def upload_stream(self, fileobj, name, mime, parent):
         fid = uuid.uuid4().hex
         self.files[fid] = fileobj.read()
+        self.meta[fid] = (name, mime, parent)
         return fid
+
+    def list_files(self, folder_id):
+        return [
+            {"id": fid, "name": n, "mimeType": m, "size": str(len(self.files[fid]))}
+            for fid, (n, m, parent) in self.meta.items()
+            if parent == folder_id and fid in self.files
+        ]
+
+    @staticmethod
+    def folder_url(folder_id):
+        return f"https://drive.google.com/drive/folders/{folder_id}" if folder_id else None
 
     def upload_bytes(self, data, name, mime, parent):
         return self.upload_stream(io.BytesIO(data), name, mime, parent)
@@ -53,6 +66,7 @@ class FakeDrive:
 
     def delete(self, fid):
         self.files.pop(fid, None)
+        self.meta.pop(fid, None)
 
 
 @pytest.fixture()
@@ -74,6 +88,9 @@ def env(monkeypatch):
     monkeypatch.setattr(storage_mod, "_storage", fake)
     queued = []
     monkeypatch.setattr(admin_mod, "enqueue_photo", queued.append)
+    from app import worker as worker_mod
+
+    monkeypatch.setattr(worker_mod, "enqueue_photo", queued.append)  # used by drive sync
     try:
         with urllib.request.urlopen(SAMPLE, timeout=30) as r:
             sample = r.read()
@@ -213,4 +230,41 @@ def test_search_switch_blocks_guests(env):
     ev = c.patch(f"/api/admin/events/{ev['id']}", json={"search_closes_on": None}, headers=H).json()
     assert ev["search_open"] is True
     assert c.post(f"/api/events/{slug}/unlock", json={"pin": "11"}).status_code == 200
+    c.delete(f"/api/admin/events/{ev['id']}", headers=H)
+
+
+def test_photos_uploaded_directly_in_drive(env):
+    from app.main import app
+    from app.worker import process_one
+
+    fake, queued, sample = env
+    c = TestClient(app)
+    H = {"X-Admin-Key": "test-admin"}
+    ev = c.post("/api/admin/events", json={"name": "Drive upload"}, headers=H).json()
+    assert ev["drive_folder_url"].endswith(f"{ev['slug']}-originals")  # folders made at creation
+
+    # The photographer drops 2 photos + 1 video straight into the Drive folder.
+    folder = f"{ev['slug']}-originals"
+    a = fake.upload_bytes(sample, "IMG_001.jpg", "image/jpeg", folder)
+    fake.upload_bytes(sample, "IMG_002.jpg", "image/jpeg", folder)
+    fake.upload_bytes(b"video", "clip.mp4", "video/mp4", folder)
+
+    r = c.post(f"/api/admin/events/{ev['id']}/sync-drive", headers=H).json()
+    assert r["added"] == 2 and r["skipped_count"] == 1 and r["skipped"] == ["clip.mp4"]
+    assert len(queued) == 2
+    for pid in queued:
+        assert process_one(pid)
+    stats = c.get(f"/api/admin/events/{ev['id']}", headers=H).json()["stats"]
+    assert stats["done"] == 2 and stats["faces"] >= 8
+
+    # Syncing again adds nothing new.
+    assert c.post(f"/api/admin/events/{ev['id']}/sync-drive", headers=H).json()["added"] == 0
+
+    # Deleting a photo in Drive removes it from the app (and its preview/thumbnail).
+    n_files = len(fake.files)
+    fake.delete(a)
+    r = c.post(f"/api/admin/events/{ev['id']}/sync-drive", headers=H).json()
+    assert r["removed"] == 1
+    assert len(fake.files) == n_files - 3  # original + preview + thumb gone
+    assert c.get(f"/api/admin/events/{ev['id']}", headers=H).json()["stats"]["total"] == 1
     c.delete(f"/api/admin/events/{ev['id']}", headers=H)

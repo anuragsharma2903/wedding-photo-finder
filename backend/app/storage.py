@@ -12,7 +12,9 @@ Auth modes (GDRIVE_AUTH_MODE):
 
 * ``oauth`` (default): acts as *your* Google account via a refresh token, so
   files count against your normal Drive quota (15 GB free on Gmail). Uses the
-  narrow ``drive.file`` scope: the app can only see files it created itself.
+  full ``drive`` scope so photos you put into the event folder by hand (in the
+  Drive website/app) can be imported. Use a Google account dedicated to the
+  wedding, because this scope can see everything in that account's Drive.
 * ``service_account``: service accounts have NO storage quota of their own;
   uploads only work into a folder inside a **Shared Drive** (Google Workspace).
 
@@ -33,7 +35,7 @@ from .config import settings
 log = logging.getLogger(__name__)
 
 FOLDER_MIME = "application/vnd.google-apps.folder"
-SCOPES_OAUTH = ["https://www.googleapis.com/auth/drive.file"]
+SCOPES_OAUTH = ["https://www.googleapis.com/auth/drive"]
 SCOPES_SA = ["https://www.googleapis.com/auth/drive"]
 CHUNK = 4 * 1024 * 1024
 
@@ -62,7 +64,9 @@ def _credentials():
             token_uri="https://oauth2.googleapis.com/token",
             client_id=settings.gdrive_client_id,
             client_secret=settings.gdrive_client_secret,
-            scopes=SCOPES_OAUTH,
+            # None = keep whatever scope the refresh token was granted
+            # (drive.file tokens keep working for website uploads).
+            scopes=None,
         )
     if mode == "service_account":
         from google.oauth2 import service_account
@@ -196,6 +200,44 @@ class DriveStorage:
             self.svc.files().delete(fileId=file_id, supportsAllDrives=True).execute()
         except Exception as exc:  # already gone / permission: log, don't crash deletes
             log.warning("Drive delete %s failed: %s", file_id, exc)
+
+    def list_files(self, folder_id: str) -> list[dict]:
+        """Every non-folder file under folder_id, including sub-folders (recursive)."""
+        out: list[dict] = []
+        pending = [folder_id]
+        seen: set[str] = set()
+        while pending:
+            parent = pending.pop()
+            if parent in seen:
+                continue
+            seen.add(parent)
+            token = None
+            while True:
+                res = (
+                    self.svc.files()
+                    .list(
+                        q=f"'{parent}' in parents and trashed = false",
+                        fields="nextPageToken, files(id, name, mimeType, size)",
+                        pageSize=1000,
+                        pageToken=token,
+                        supportsAllDrives=True,
+                        includeItemsFromAllDrives=True,
+                    )
+                    .execute()
+                )
+                for f in res.get("files", []):
+                    if f["mimeType"] == FOLDER_MIME:
+                        pending.append(f["id"])
+                    else:
+                        out.append(f)
+                token = res.get("nextPageToken")
+                if not token:
+                    break
+        return out
+
+    @staticmethod
+    def folder_url(folder_id: str | None) -> str | None:
+        return f"https://drive.google.com/drive/folders/{folder_id}" if folder_id else None
 
     def ping(self) -> dict:
         """Used by the admin 'Check storage' button."""

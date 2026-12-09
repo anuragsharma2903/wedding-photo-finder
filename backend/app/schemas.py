@@ -43,6 +43,7 @@ class EventOut(BaseModel):
     search_enabled: bool
     search_closes_on: dt.date | None
     search_open: bool  # final answer: switch ON and close date not passed
+    drive_folder_url: str | None = None  # the event's "originals" folder in Google Drive
     guest_url: str
     created_at: dt.datetime
     stats: EventStats | None = None
